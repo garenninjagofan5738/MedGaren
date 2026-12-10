@@ -663,11 +663,13 @@
     let remainingSec = durationMin * 60;
     let totalSec = durationMin * 60;
     let endTimeMs = null;
-    let lastIntervalFired = 0;
     let timerId = null;
     let isRunning = false;
     let wakeLock = null;
     let audioCtx = null;
+    let bellBuffer = null;
+    let keepAliveOsc = null;
+    let scheduledNodes = [];
 
     const timeDisplay = document.getElementById("timeDisplay");
     const statusText = document.getElementById("statusText");
@@ -685,63 +687,107 @@
     progressCircle.style.strokeDasharray = circumference;
     progressCircle.style.strokeDashoffset = 0;
 
-        const silentAudio = document.createElement("audio");
-    silentAudio.loop = true;
-    silentAudio.playsInline = true;
-    silentAudio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+    // Bell Source & Hardware-Scheduled Web Audio Engine
+    let bellSource = localStorage.getItem("medgaren_custom_bell_data") || "./bell.m4a";
 
-    // Drive timer ticks from the native audio thread so screen-off doesn't freeze it
-    silentAudio.addEventListener("timeupdate", () => {
-      if (isRunning) tick();
-    });
-
-    let keepAliveOsc = null;
-
-    function startBackgroundKeepAlive() {
-      silentAudio.play().catch(() => {});
+    async function loadBellBuffer() {
       try {
         if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        if (audioCtx.state === "suspended") audioCtx.resume();
-        if (!keepAliveOsc) {
-          keepAliveOsc = audioCtx.createOscillator();
-          const silentGain = audioCtx.createGain();
-          silentGain.gain.setValueAtTime(0.00001, audioCtx.currentTime);
-          keepAliveOsc.connect(silentGain);
-          silentGain.connect(audioCtx.destination);
-          keepAliveOsc.start();
-        }
-      } catch (_) {}
+        const response = await fetch(bellSource);
+        const arrayBuffer = await response.arrayBuffer();
+        bellBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+      } catch (_) {
+        bellBuffer = null;
+      }
+    }
+    loadBellBuffer();
 
-      if ("mediaSession" in navigator) {
-        navigator.mediaSession.metadata = new MediaMetadata({
-          title: "Meditation Timer Active",
-          artist: "MedGaren"
+    function scheduleSingleBellAt(whenTime) {
+      if (!audioCtx) return;
+
+      if (bellBuffer) {
+        const source = audioCtx.createBufferSource();
+        source.buffer = bellBuffer;
+        source.connect(audioCtx.destination);
+        source.start(whenTime);
+        scheduledNodes.push(source);
+      } else {
+        [220, 440, 659.25, 1108.73].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, whenTime);
+
+          const peakGain = 0.28 / (idx + 1);
+          gain.gain.setValueAtTime(0.0001, whenTime);
+          gain.gain.exponentialRampToValueAtTime(peakGain, whenTime + 0.04);
+          gain.gain.exponentialRampToValueAtTime(0.0001, whenTime + 3.6);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(whenTime);
+          osc.stop(whenTime + 3.7);
+          scheduledNodes.push(osc);
         });
-        navigator.mediaSession.playbackState = "playing";
+      }
+    }
+
+    function playBell(count = 1) {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      for (let i = 0; i < count; i++) {
+        scheduleSingleBellAt(audioCtx.currentTime + i * 2.2);
+      }
+    }
+
+    function clearScheduledBells() {
+      scheduledNodes.forEach((node) => {
+        try { node.stop(); } catch (_) {}
+      });
+      scheduledNodes = [];
+    }
+
+    async function startBackgroundKeepAlive() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") await audioCtx.resume();
+      if (!bellBuffer) await loadBellBuffer();
+
+      if (!keepAliveOsc) {
+        keepAliveOsc = audioCtx.createOscillator();
+        const silentGain = audioCtx.createGain();
+        silentGain.gain.setValueAtTime(0.00001, audioCtx.currentTime);
+        keepAliveOsc.connect(silentGain);
+        silentGain.connect(audioCtx.destination);
+        keepAliveOsc.start();
+      }
+
+      clearScheduledBells();
+      const now = audioCtx.currentTime;
+      const elapsedSec = totalSec - remainingSec;
+
+      if (intervalMin > 0) {
+        const intervalSec = intervalMin * 60;
+        for (let t = intervalSec; t < totalSec; t += intervalSec) {
+          if (t > elapsedSec) {
+            scheduleSingleBellAt(now + (t - elapsedSec));
+          }
+        }
+      }
+
+      for (let i = 0; i < endChimes; i++) {
+        scheduleSingleBellAt(now + remainingSec + i * 2.2);
       }
     }
 
     function stopBackgroundKeepAlive() {
-      silentAudio.pause();
-      silentAudio.currentTime = 0;
+      clearScheduledBells();
       if (keepAliveOsc) {
         try { keepAliveOsc.stop(); } catch (_) {}
         keepAliveOsc = null;
       }
-      if ("mediaSession" in navigator) {
-        navigator.mediaSession.playbackState = "none";
-      }
     }
 
-
-    function stopBackgroundKeepAlive() {
-      silentAudio.pause();
-      silentAudio.currentTime = 0;
-      if ("mediaSession" in navigator) {
-        navigator.mediaSession.playbackState = "none";
-      }
-    }
-
+    // Custom System-Wide Font Logic
     const fontModal = document.getElementById("fontModal");
     const fontModalBtn = document.getElementById("fontModalBtn");
     const closeFontModal = document.getElementById("closeFontModal");
@@ -844,6 +890,7 @@
       applySystemFont(PRESET_FONTS.sans, "Default Sans", false);
     });
 
+    // Bell Sound Modal Logic
     const soundModal = document.getElementById("soundModal");
     const soundModalBtn = document.getElementById("soundModalBtn");
     const closeSoundModal = document.getElementById("closeSoundModal");
@@ -852,7 +899,6 @@
     const resetBellBtn = document.getElementById("resetBellBtn");
     const testModalBellBtn = document.getElementById("testModalBellBtn");
 
-    let bellSource = localStorage.getItem("medgaren_custom_bell_data") || "./bell.m4a";
     const savedBellName = localStorage.getItem("medgaren_custom_bell_name");
     if (savedBellName) {
       activeBellName.textContent = savedBellName;
@@ -878,7 +924,7 @@
           localStorage.setItem("medgaren_custom_bell_data", bellSource);
           localStorage.setItem("medgaren_custom_bell_name", file.name);
         } catch (_) {}
-        playBell(1);
+        loadBellBuffer().then(() => playBell(1));
       };
       reader.readAsDataURL(file);
       bellFileInput.value = "";
@@ -890,67 +936,8 @@
       localStorage.removeItem("medgaren_custom_bell_name");
       activeBellName.textContent = "Default Bell";
       soundModalBtn.classList.remove("active");
-      playBell(1);
+      loadBellBuffer().then(() => playBell(1));
     });
-
-    function playFallbackSynth(count = 1) {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === "suspended") audioCtx.resume();
-
-      for (let i = 0; i < count; i++) {
-        const startTime = audioCtx.currentTime + i * 2.2;
-        [220, 440, 659.25, 1108.73].forEach((freq, idx) => {
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = "sine";
-          osc.frequency.setValueAtTime(freq, startTime);
-
-          const peakGain = 0.28 / (idx + 1);
-          gain.gain.setValueAtTime(0.0001, startTime);
-          gain.gain.exponentialRampToValueAtTime(peakGain, startTime + 0.04);
-          gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 3.6);
-
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start(startTime);
-          osc.stop(startTime + 3.7);
-        });
-      }
-    }
-
-        const bellPlayer = document.createElement("audio");
-    bellPlayer.preload = "auto";
-    bellPlayer.playsInline = true;
-    bellPlayer.src = bellSource;
-
-    function unlockBellAudio() {
-      bellPlayer.src = bellSource;
-      bellPlayer.muted = true;
-      bellPlayer.play().then(() => {
-        bellPlayer.pause();
-        bellPlayer.currentTime = 0;
-        bellPlayer.muted = false;
-      }).catch(() => {});
-
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === "suspended") audioCtx.resume();
-    }
-
-    function playBell(count = 1) {
-      let played = 0;
-      function triggerOnce() {
-        bellPlayer.src = bellSource;
-        bellPlayer.muted = false;
-        bellPlayer.currentTime = 0;
-        bellPlayer.play().catch(() => playFallbackSynth(1));
-        played++;
-        if (played < count) {
-          setTimeout(triggerOnce, 2200);
-        }
-      }
-      triggerOnce();
-    }
-
 
     testModalBellBtn.addEventListener("click", () => playBell(1));
 
@@ -999,15 +986,6 @@
       const now = Date.now();
       const leftMs = Math.max(0, endTimeMs - now);
       remainingSec = Math.ceil(leftMs / 1000);
-      const elapsedSec = totalSec - remainingSec;
-
-      if (remainingSec > 0 && intervalMin > 0) {
-        const intervalStep = Math.floor(elapsedSec / (intervalMin * 60));
-        if (intervalStep > lastIntervalFired) {
-          lastIntervalFired = intervalStep;
-          playBell(1);
-        }
-      }
 
       if (leftMs <= 0) {
         remainingSec = 0;
@@ -1018,26 +996,23 @@
         startBtn.innerHTML = "▶ Begin";
         statusText.textContent = "Session complete";
         toggleWakeLock(false);
-        stopBackgroundKeepAlive();
-        playBell(endChimes);
+        setTimeout(() => stopBackgroundKeepAlive(), endChimes * 2500 + 2000);
         return;
       }
       syncUI();
     }
 
-    function startTimer() {
+    async function startTimer() {
       if (remainingSec <= 0) resetTimer();
       isRunning = true;
       endTimeMs = Date.now() + remainingSec * 1000;
-      if (remainingSec === totalSec) lastIntervalFired = 0;
 
       controlsCard.classList.add("disabled");
       startBtn.innerHTML = "❚❚ Pause";
       resetBtn.classList.add("visible");
       statusText.textContent = "Breathe deeply...";
       toggleWakeLock(true);
-      startBackgroundKeepAlive();
-      unlockBellAudio();
+      await startBackgroundKeepAlive();
 
       if (remainingSec === totalSec) playBell(1);
 
@@ -1057,7 +1032,6 @@
       clearInterval(timerId);
       isRunning = false;
       endTimeMs = null;
-      lastIntervalFired = 0;
       totalSec = durationMin * 60;
       remainingSec = totalSec;
       controlsCard.classList.remove("disabled");
