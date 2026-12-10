@@ -1,0 +1,18 @@
+{
+  "name": "MedGaren",
+  "short_name": "MedGaren",
+  "start_url": "/MedGaren/",
+  "scope": "/MedGaren/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e0a07",
+  "theme_color": "#0e0a07",
+  "icons": [
+    {
+      "src": "/MedGaren/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
