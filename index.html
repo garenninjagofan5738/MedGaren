@@ -685,13 +685,33 @@
     progressCircle.style.strokeDasharray = circumference;
     progressCircle.style.strokeDashoffset = 0;
 
-    const silentAudio = document.createElement("audio");
+        const silentAudio = document.createElement("audio");
     silentAudio.loop = true;
     silentAudio.playsInline = true;
     silentAudio.src = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
 
+    // Drive timer ticks from the native audio thread so screen-off doesn't freeze it
+    silentAudio.addEventListener("timeupdate", () => {
+      if (isRunning) tick();
+    });
+
+    let keepAliveOsc = null;
+
     function startBackgroundKeepAlive() {
       silentAudio.play().catch(() => {});
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        if (!keepAliveOsc) {
+          keepAliveOsc = audioCtx.createOscillator();
+          const silentGain = audioCtx.createGain();
+          silentGain.gain.setValueAtTime(0.00001, audioCtx.currentTime);
+          keepAliveOsc.connect(silentGain);
+          silentGain.connect(audioCtx.destination);
+          keepAliveOsc.start();
+        }
+      } catch (_) {}
+
       if ("mediaSession" in navigator) {
         navigator.mediaSession.metadata = new MediaMetadata({
           title: "Meditation Timer Active",
@@ -700,6 +720,19 @@
         navigator.mediaSession.playbackState = "playing";
       }
     }
+
+    function stopBackgroundKeepAlive() {
+      silentAudio.pause();
+      silentAudio.currentTime = 0;
+      if (keepAliveOsc) {
+        try { keepAliveOsc.stop(); } catch (_) {}
+        keepAliveOsc = null;
+      }
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.playbackState = "none";
+      }
+    }
+
 
     function stopBackgroundKeepAlive() {
       silentAudio.pause();
