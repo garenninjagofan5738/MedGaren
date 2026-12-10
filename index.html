@@ -8,7 +8,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>MedGaren</title>
-  <link id="pwaManifest" rel="manifest" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="apple-touch-icon" href="./icon.png" />
+
   <style id="customFontStyle"></style>
   <style>
     :root {
@@ -1102,6 +1104,12 @@
     });
 
     syncUI();
+        if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+
   </script>
 </body>
 </html>
