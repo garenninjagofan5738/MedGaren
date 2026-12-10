@@ -885,18 +885,39 @@
       }
     }
 
-    function playBell(count = 1) {
-      for (let i = 0; i < count; i++) {
-        setTimeout(() => {
-          const player = document.createElement("video");
-          player.src = bellSource;
-          player.playsInline = true;
-          player.play().catch(() => {
-            if (i === 0) playFallbackSynth(count);
-          });
-        }, i * 2200);
-      }
+        const bellPlayer = document.createElement("audio");
+    bellPlayer.preload = "auto";
+    bellPlayer.playsInline = true;
+    bellPlayer.src = bellSource;
+
+    function unlockBellAudio() {
+      bellPlayer.src = bellSource;
+      bellPlayer.muted = true;
+      bellPlayer.play().then(() => {
+        bellPlayer.pause();
+        bellPlayer.currentTime = 0;
+        bellPlayer.muted = false;
+      }).catch(() => {});
+
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
     }
+
+    function playBell(count = 1) {
+      let played = 0;
+      function triggerOnce() {
+        bellPlayer.src = bellSource;
+        bellPlayer.muted = false;
+        bellPlayer.currentTime = 0;
+        bellPlayer.play().catch(() => playFallbackSynth(1));
+        played++;
+        if (played < count) {
+          setTimeout(triggerOnce, 2200);
+        }
+      }
+      triggerOnce();
+    }
+
 
     testModalBellBtn.addEventListener("click", () => playBell(1));
 
@@ -983,6 +1004,7 @@
       statusText.textContent = "Breathe deeply...";
       toggleWakeLock(true);
       startBackgroundKeepAlive();
+      unlockBellAudio();
 
       if (remainingSec === totalSec) playBell(1);
 
