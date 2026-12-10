@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html><body><canvas id="c" width="512" height="512"></canvas><script>
+const ctx=document.getElementById("c").getContext("2d");
+ctx.fillStyle="#0e0a07";ctx.fillRect(0,0,512,512);
+const g=ctx.createRadialGradient(256,230,10,256,256,220);
+g.addColorStop(0,"rgba(229,169,92,0.34)");g.addColorStop(1,"rgba(14,10,7,0)");
+ctx.fillStyle=g;ctx.fillRect(0,0,512,512);
+ctx.strokeStyle="#e5a95c";ctx.lineWidth=8;ctx.beginPath();ctx.arc(256,256,175,0,Math.PI*2);ctx.stroke();
+ctx.fillStyle="#dfd3c3";ctx.beginPath();ctx.roundRect(226,255,60,85,10);ctx.fill();
+ctx.fillStyle="#4a3b2c";ctx.fillRect(253,240,6,16);
+const f=ctx.createRadialGradient(256,212,4,256,210,34);
+f.addColorStop(0,"#fffbe6");f.addColorStop(0.55,"#ffb74d");f.addColorStop(1,"rgba(255,111,0,0)");
+ctx.fillStyle=f;ctx.beginPath();ctx.ellipse(256,208,22,36,0,0,Math.PI*2);ctx.fill();
+const a=document.createElement("a");a.download="icon.png";a.href=document.getElementById("c").toDataURL("image/png");a.click();
+</script></body></html>
